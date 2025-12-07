@@ -1,0 +1,387 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// CONTACTS DOMAIN
+// ============================================================================
+
+model Contact {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime? // Soft delete
+
+  // Basic information
+  firstName   String
+  lastName    String
+  email       String?
+  phone       String?
+  linkedInUrl String?
+  notes       String?
+
+  // Version tracking
+  version     Int      @default(1)
+
+  // Relationships
+  companyRelations ContactCompanyRelation[]
+  interactions     ContactInteraction[]
+  applicationReferrals JobApplicationReferral[]
+  applicationInterviewers JobApplicationInterviewer[]
+  applicationRecruiters JobApplicationRecruiter[]
+
+  // History
+  history     ContactHistory[]
+
+  @@index([email])
+  @@index([deletedAt])
+}
+
+model ContactCompanyRelation {
+  id          String   @id @default(cuid())
+  contactId   String
+  companyId   String
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  
+  role        String?
+  title       String?
+  startDate   DateTime?
+  endDate     DateTime? // null = current
+  notes       String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([contactId])
+  @@index([companyId])
+}
+
+model ContactInteraction {
+  id          String   @id @default(cuid())
+  contactId   String
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  // Legacy field - kept for backward compatibility
+  type        String?  // "email", "call", "meeting", "linkedin_message", "coffee_chat", "event", etc.
+  
+  // New structured fields
+  method      String   // "phone", "slack", "email", "sms", "in_person", "linkedin_message", "other"
+  interactionType String // "networking", "recruiter_screen", "hiring_manager_screen", "interview", "other"
+  date        DateTime @default(now())
+  notes       String?
+  location    String?
+  
+  // Optional associations
+  companyId   String?
+  company     Company? @relation("InteractionCompany", fields: [companyId], references: [id], onDelete: SetNull)
+  jobId       String?
+  job         Job?     @relation("InteractionJob", fields: [jobId], references: [id], onDelete: SetNull)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([contactId])
+  @@index([date])
+  @@index([companyId])
+  @@index([jobId])
+}
+
+model ContactHistory {
+  id          String   @id @default(cuid())
+  contactId   String
+  contact     Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  version     Int
+  data        String   // JSON snapshot of contact data at this version
+  changedAt   DateTime @default(now())
+  source      String?  // "linkedin_import", "manual", "bulk_upload", etc.
+  changeType  String?  // "create", "update", "delete"
+
+  @@index([contactId])
+  @@index([changedAt])
+}
+
+// ============================================================================
+// COMPANIES DOMAIN
+// ============================================================================
+
+model Company {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  name        String
+  website     String?
+  linkedInUrl String?
+  industry    String?
+  size        String?  // "startup", "small", "medium", "large", "enterprise"
+  location    String?
+  notes       String?
+
+  version     Int      @default(1)
+
+  // Relationships
+  companyRelations ContactCompanyRelation[]
+  jobs            Job[]
+  interactions    ContactInteraction[] @relation("InteractionCompany")
+  history         CompanyHistory[]
+
+  @@index([name])
+  @@index([deletedAt])
+}
+
+model CompanyHistory {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  
+  version     Int
+  data        String   // JSON snapshot
+  changedAt   DateTime @default(now())
+  source      String?
+  changeType  String?
+
+  @@index([companyId])
+  @@index([changedAt])
+}
+
+// ============================================================================
+// JOBS DOMAIN
+// ============================================================================
+
+model Job {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  title       String
+  description String?
+  url         String?
+  location    String?
+  remote      Boolean  @default(false)
+  salaryMin   Int?
+  salaryMax   Int?
+  currency    String?  @default("USD")
+  status      String   @default("open") // "open", "closed", "filled", "on_hold"
+  postedDate  DateTime?
+  notes       String?
+
+  version     Int      @default(1)
+
+  // Relationships
+  applications JobApplication[]
+  interactions ContactInteraction[] @relation("InteractionJob")
+  history      JobHistory[]
+
+  @@index([companyId])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+model JobHistory {
+  id          String   @id @default(cuid())
+  jobId       String
+  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  
+  version     Int
+  data        String   // JSON snapshot
+  changedAt   DateTime @default(now())
+  source      String?
+  changeType  String?
+
+  @@index([jobId])
+  @@index([changedAt])
+}
+
+// ============================================================================
+// JOB APPLICATIONS DOMAIN
+// ============================================================================
+
+model JobApplication {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  deletedAt   DateTime?
+
+  jobId       String
+  job         Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  profileId   String?
+  profile     PersonalProfile? @relation(fields: [profileId], references: [id], onDelete: SetNull)
+
+  status      String   @default("applied") // "saved", "applied", "interviewing", "offer", "rejected", "withdrawn"
+  appliedDate DateTime?
+  notes       String?
+
+  // Resume and cover letter used
+  resumeId    String?
+  coverLetterId String?
+
+  version     Int      @default(1)
+
+  // Relationships
+  referrals       JobApplicationReferral[]
+  interviewers    JobApplicationInterviewer[]
+  recruiters      JobApplicationRecruiter[]
+  statusHistory   JobApplicationStatusHistory[]
+  history         JobApplicationHistory[]
+
+  @@index([jobId])
+  @@index([status])
+  @@index([appliedDate])
+  @@index([deletedAt])
+}
+
+model JobApplicationReferral {
+  id              String   @id @default(cuid())
+  applicationId   String
+  application     JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  notes           String?
+  createdAt       DateTime @default(now())
+
+  @@index([applicationId])
+  @@index([contactId])
+}
+
+model JobApplicationInterviewer {
+  id              String   @id @default(cuid())
+  applicationId   String
+  application     JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  round           String?  // "phone_screen", "technical", "onsite", "final", etc.
+  scheduledDate   DateTime?
+  completedDate   DateTime?
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([applicationId])
+  @@index([contactId])
+}
+
+model JobApplicationRecruiter {
+  id              String   @id @default(cuid())
+  applicationId   String
+  application     JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  contactId       String
+  contact         Contact  @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  
+  isPrimary       Boolean  @default(true)
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([applicationId])
+  @@index([contactId])
+}
+
+model JobApplicationStatusHistory {
+  id              String   @id @default(cuid())
+  applicationId   String
+  application     JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  
+  status          String
+  changedAt       DateTime @default(now())
+  notes           String?
+
+  @@index([applicationId])
+  @@index([changedAt])
+}
+
+model JobApplicationHistory {
+  id          String   @id @default(cuid())
+  applicationId String
+  application JobApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  
+  version     Int
+  data        String   // JSON snapshot
+  changedAt   DateTime @default(now())
+  source      String?
+  changeType  String?
+
+  @@index([applicationId])
+  @@index([changedAt])
+}
+
+// ============================================================================
+// PERSONAL PROFILE DOMAIN
+// ============================================================================
+
+model PersonalProfile {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Structured data (for AI matching)
+  skills      String   // JSON array: ["TypeScript", "React", "Next.js"]
+  experience  String   // JSON array of work experience objects
+  education   String   // JSON array of education objects
+  keywords    String   // JSON array: extracted keywords for matching
+  recommendationsReceived String   // JSON array: LinkedIn recommendations received about you
+  
+  // Metadata for AI
+  embeddings  String?  // JSON: vector embeddings for semantic search
+  tags        String   // JSON array: custom tags
+
+  // Relationships
+  resumes     Resume[]
+  coverLetters CoverLetter[]
+  applications JobApplication[]
+
+  @@index([updatedAt])
+}
+
+model Resume {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     PersonalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  
+  name        String   // "Software Engineer Resume 2024"
+  content     String   // Full text content
+  fileUrl     String?  // If stored as file
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isActive    Boolean  @default(true)
+  
+  // For AI matching
+  keywords    String   // JSON array: extracted keywords
+  skills      String   // JSON array: skills mentioned
+  summary     String?  // AI-generated summary
+
+  @@index([profileId])
+  @@index([isActive])
+}
+
+model CoverLetter {
+  id          String   @id @default(cuid())
+  profileId   String
+  profile     PersonalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  
+  name        String
+  content     String
+  templateId  String?  // If based on a template
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([profileId])
+}
